@@ -19,7 +19,7 @@ Example:
 
 //Mask a button by its own sprite: alpha below 50% doesn't respond
 touchmask::setMask(button);
-touchmask::setMask(button, 0.3f);   // or pick the threshold
+touchmask::setMask(button, 0.3f);   //or pick the threshold
 
 //or by a separate mask image, stretched over the button:
 //a sprite frame, a game image, or one of your mod's resources
@@ -43,7 +43,8 @@ if (auto res = touchmask::result::setMask(button, 0.5f); res.isErr()) {
 }
 ```
 
-- **Buttons in a `CCMenu`** are handled automatically. A touch picks the topmost button whose mask is solid there.
+- **Supported buttons:** `CCMenuItemSpriteExtra`, `CCMenuItemSprite`, `CCMenuItemImage`, `CCMenuItemToggler`, `CCMenuItemToggle`, `CCMenuItemLabel` and `geode::Button` are handled automatically. A touch picks the topmost button whose mask is solid there. Any other node can use `containsPoint`.
+- **Everything a button draws counts:** backgrounds, labels and icons, so `ButtonSprite` buttons work too. Toggles follow whichever state is showing.
 - **Sprite sheets work:** rotated and trimmed frames, flips, scale and rotation are all accounted for.
 - **Split buttons:** masked buttons placed *inside* another button's sprite (for example the two halves of one button) are picked by which part you touch. Touching a transparent gap between them does nothing.
 - **Threshold:** defaults to `0.5`. Anti-aliased edges are partly transparent.

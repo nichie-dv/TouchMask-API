@@ -96,17 +96,36 @@ std::pair<float, float> pixelScale(CCTexture2D* texture) {
     };
 }
 
-//The file a loaded texture came from (texture cache keys are file paths)
-std::string texturePath(CCTexture2D* texture) {
+//static cache of which file each texture came from, and its pixels
+struct TextureEntry {
+    std::string path;
+    std::shared_ptr<Bitmap> bitmap;
+};
+std::unordered_map<CCTexture2D*, TextureEntry> s_textures;
+
+//The pixels of a loaded texture, read from the file it came from (texture cache keys are file paths)
+//nullptr if it wasn't loaded from a file (e.g. made at runtime)
+std::shared_ptr<Bitmap> textureBitmap(CCTexture2D* texture) {
     auto dict = CCTextureCache::sharedTextureCache()->m_pTextures;
 
-    if (!dict || !texture) return "";
+    if (!dict || !texture) return nullptr;
 
-    for (auto [key, value] : CCDictionaryExt<std::string, CCTexture2D*>(dict)) {
-        if (value == texture) return key;
+    //cached, as long as the texture cache still has this texture under that path
+    //(a freed texture's address can be reused by a different texture)
+    if (auto iterator = s_textures.find(texture); iterator != s_textures.end()) {
+        if (dict->objectForKey(iterator->second.path) == texture) return iterator->second.bitmap;
+        s_textures.erase(iterator);
     }
 
-    return "";
+    for (auto [key, value] : CCDictionaryExt<std::string, CCTexture2D*>(dict)) {
+        if (value == texture) {
+            auto bmp = loadBitmap(key);
+            s_textures[texture] = { key, bmp };
+            return bmp;
+        }
+    }
+
+    return nullptr;
 }
 
 
@@ -146,12 +165,33 @@ Mask* maskOf(CCNode* node) {
     return node ? typeinfo_cast<Mask*>(node->getUserObject(KEY)) : nullptr;
 }
 
-//Returns the sprite of a masked node
-CCSprite* maskSprite(CCNode* node) {
-    if (auto item = typeinfo_cast<CCMenuItemSprite*>(node)) {
-        return typeinfo_cast<CCSprite*>(item->getNormalImage());
+//The node that draws a button, whose pixels a mask of its own sprite tests
+//(member variables instead of getters where a getter has no address on some platforms)
+CCNode* displayNode(CCNode* node) {
+    if (!node) return nullptr;
+
+    //GD toggles: whichever of the on/off buttons is showing
+    if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
+        auto shown = toggler->m_onButton && toggler->m_onButton->isVisible() ? toggler->m_onButton : toggler->m_offButton;
+        return shown ? displayNode(shown) : nullptr;
     }
-    return typeinfo_cast<CCSprite*>(node);
+
+    //cocos toggles: the selected item
+    if (auto toggle = typeinfo_cast<CCMenuItemToggle*>(node)) {
+        auto items = toggle->m_pSubItems;
+        if (!items || toggle->m_uSelectedIndex >= items->count()) return nullptr;
+        return displayNode(static_cast<CCNode*>(items->objectAtIndex(toggle->m_uSelectedIndex)));
+    }
+
+    //CCMenuItemSprite, CCMenuItemImage, CCMenuItemSpriteExtra
+    if (auto item = typeinfo_cast<CCMenuItemSprite*>(node)) return item->getNormalImage();
+
+    if (auto item = typeinfo_cast<CCMenuItemLabel*>(node)) return item->m_pLabel;
+
+    if (auto button = typeinfo_cast<geode::Button*>(node)) return button->getDisplayNode();
+
+    //anything else draws itself (a sprite, or a node with sprites in it)
+    return node;
 }
 
 uint8_t limit(float threshold) {
@@ -175,24 +215,38 @@ bool regionSolid(Bitmap const& bmp, CCRect const& rect, bool rotated, CCPoint to
     return bmp.at(static_cast<int>(tx * sx), static_cast<int>(ty * sy)) >= minAlpha;
 }
 
-//Determines if a point is solid on the node's own sprite
-bool spriteSolid(CCSprite* sprite, CCPoint world, uint8_t minAlpha) {
+//Is world point in the node
+bool inRect(CCNode* node, CCPoint world) {
+    auto local = node->convertToNodeSpace(world);
+    auto size = node->getContentSize();
+
+    return
+        local.x >= 0 &&
+        local.y >= 0 &&
+        local.x < size.width &&
+        local.y < size.height;
+}
+
+enum class Pixel { Solid, Clear, Unknown };
+
+//Determines if a point is on a solid pixel of a sprite, as drawn (frame, flips and opacity)
+Pixel spritePixel(CCSprite* sprite, CCPoint world, uint8_t minAlpha) {
     auto texture = sprite->getTexture();
-    if (!texture) return true; //no pixels of its own (e.g. ButtonSprite): keep the rect
+    if (!texture) return Pixel::Unknown;
 
-    auto path = texturePath(texture);
-    if (path.empty()) return true; //unknown pixels, falls back to vanilla
+    auto bmp = textureBitmap(texture);
+    if (!bmp || bmp->alpha.empty()) return Pixel::Unknown; //made at runtime or unreadable
 
-    auto bmp = loadBitmap(path);
-    if (bmp->alpha.empty()) return true;
+    //a faded sprite needs more alpha to look as solid: alpha * opacity / 255 >= minAlpha
+    int opacity = sprite->getDisplayedOpacity();
+    if (opacity == 0) return Pixel::Clear;
+    int needed = (minAlpha * 255 + opacity - 1) / opacity;
+    if (needed > 255) return Pixel::Clear;
 
     //point inside the drawn trimmed frame in points
     auto local = sprite->convertToNodeSpace(world);
     auto rect = sprite->getTextureRect(); //in the texture, points
     auto touch = local - sprite->getOffsetPosition();
-
-    //out of bounds
-    if (touch.x < 0 || touch.y < 0 || touch.x >= rect.size.width || touch.y >= rect.size.height) return false;
 
     //apply flips
     if (sprite->isFlipX()) touch.x = rect.size.width - touch.x;
@@ -201,15 +255,45 @@ bool spriteSolid(CCSprite* sprite, CCPoint world, uint8_t minAlpha) {
     //get pixel and check if its solid
     auto [sx, sy] = pixelScale(texture);
 
-    return regionSolid(
+    bool solid = regionSolid(
         *bmp,
         rect,
         sprite->isTextureRectRotated(),
         touch,
         sx,
         sy,
-        minAlpha
+        static_cast<uint8_t>(needed)
     );
+    return solid ? Pixel::Solid : Pixel::Clear;
+}
+
+//Determines if a point is solid on anything a node draws (itself and its visible children)
+//nullopt if nothing there has pixels to test
+std::optional<bool> drawnSolid(CCNode* node, CCPoint world, uint8_t minAlpha) {
+    if (!node || !node->isVisible()) return std::nullopt;
+
+    std::optional<bool> result;
+
+    if (auto sprite = typeinfo_cast<CCSprite*>(node); sprite && sprite->getTexture()) {
+        auto pixel = spritePixel(sprite, world, minAlpha);
+        if (pixel == Pixel::Solid) return true;
+
+        //pixels that can't be read count as the sprite's rect
+        if (pixel == Pixel::Unknown && inRect(sprite, world)) return true;
+
+        result = false;
+    }
+
+    if (auto children = node->getChildren()) {
+        for (auto child : CCArrayExt<CCNode*>(children)) {
+            auto childResult = drawnSolid(child, world, minAlpha);
+            
+            if (childResult == true) return true;
+            if (childResult) result = false;
+        }
+    }
+
+    return result;
 }
 
 //Same as spriteSolid but for a seperate image, not the node's own sprite
@@ -238,18 +322,6 @@ bool imageSolid(CCNode* node, Mask* mask, CCPoint world) {
     );
 }
 
-//Is world point in the node
-bool inRect(CCNode* node, CCPoint world) {
-    auto local = node->convertToNodeSpace(world);
-    auto size = node->getContentSize();
-
-    return 
-        local.x >= 0 &&
-        local.y >= 0 &&
-        local.x < size.width &&
-        local.y < size.height;
-}
-
 //Determines whether a world point hits the node in respect to it's mask
 bool hits(CCNode* node, CCPoint world) {
     auto mask = maskOf(node);
@@ -269,15 +341,13 @@ bool hits(CCNode* node, CCPoint world) {
             world
         );
 
-    //has a mask of it's own sprite
-    if (auto sprite = maskSprite(node)) 
-        return spriteSolid(
-            sprite,
-            world,
-            limit(mask->threshold)
-        );
-
-    return inRect(node, world); //vanilla fallback
+    //has a mask of it's own sprite: whatever the button draws
+    //(nothing with pixels to test keeps the rect)
+    return drawnSolid(
+        displayNode(node),
+        world,
+        limit(mask->threshold)
+    ).value_or(true);
 }
 
 
@@ -312,8 +382,8 @@ std::vector<CCNode*> topFirst(CCNode* parent) {
 std::vector<CCNode*> maskedSubButtons(CCNode* item) {
     std::vector<CCNode*> out;
 
-    auto sprite = typeinfo_cast<CCMenuItemSprite*>(item) ? static_cast<CCMenuItemSprite*>(item)->getNormalImage() : nullptr;
-    if (!sprite) return out;
+    auto sprite = displayNode(item);
+    if (!sprite || sprite == item) return out;
 
     for (auto child : topFirst(sprite)) {
         if (typeinfo_cast<CCMenuItem*>(child) && maskOf(child)) out.push_back(child);
@@ -370,6 +440,31 @@ class $modify(TouchMaskMenu, CCMenu) {
 
 
 
+/* geode::Button */
+
+//geode::Button handles its own touches (no CCMenu):
+//when touching and while dragging, goes through SharedButtonHandler::containsTouch
+bool buttonContainsTouch(geode::Button* button, CCTouch* touch) {
+    //calls the original (the button's rect, touch multiplier and clipping)
+    if (!geode::SharedButtonHandler::containsTouch(button, touch)) return false;
+
+    if (!touch || !maskOf(button)) return true;
+    return hits(button, touch->getLocation());
+}
+
+//geode::Button is Geode's own class, so hook exported function directly
+$execute {
+    auto res = Mod::get()->hook(
+        reinterpret_cast<void*>(addresser::getNonVirtual(&geode::SharedButtonHandler::containsTouch)),
+        &buttonContainsTouch,
+        "geode::SharedButtonHandler::containsTouch"
+    );
+    if (res.isErr()) log::error("couldn't hook geode::Button, masks won't apply to it: {}", res.unwrapErr());
+}
+
+
+
+
 /* API */
 
 //Set a node's mask to it's own sprite
@@ -399,8 +494,7 @@ Result<> touchmask::result::setMask(CCNode* node, std::string image, float thres
     //check if the sprite exists as a frame
     if (auto frame = CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(image.c_str())) {
         auto texture = frame->getTexture();
-        auto path = texturePath(texture);
-        auto bmp = path.empty() ? nullptr : loadBitmap(path);
+        auto bmp = textureBitmap(texture);
 
         if (!bmp || bmp->alpha.empty()) {
             return Err(fmt::format("couldn't read the pixels of the sprite frame {}", image));

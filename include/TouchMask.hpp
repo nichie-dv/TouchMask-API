@@ -171,7 +171,9 @@ namespace touchmask {
         }
     }
 
-    //Sets mask to the node's own sprite
+    //Sets mask to the node's own sprite: everything it draws (backgrounds, labels, icons)
+    //Works with CCMenuItemSprite(Extra), CCMenuItemImage, CCMenuItemToggler, CCMenuItemToggle,
+    //CCMenuItemLabel and geode::Button (plus any node via containsPoint)
     //threshold: alpha threshold
     //Returns true if the mask was applied (fine to ignore)
     inline bool setMask(cocos2d::CCNode* node, float threshold = 0.5f) {

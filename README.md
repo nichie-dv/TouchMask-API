@@ -5,7 +5,7 @@
 
 # TouchMask API
 
-<img src="logo.png" width="150" alt="TouchMask API logo" />
+<img src="logo.png" width="150" alt="TouchMask API logo"/>
 
 Buttons that only respond where their sprite isn't transparent. Touches on transparent parts fall through to whatever is underneath, so round, star-shaped or split buttons behave the way they look.
 
@@ -42,7 +42,21 @@ touchmask::removeMask(btn);
 if (touchmask::containsPoint(node, touch->getLocation())) { /* hit */ }
 ```
 
-Buttons in a `CCMenu` are handled automatically. Masked buttons placed inside another button's sprite work as split buttons: a touch picks the part under it.
+## Supported types
+
+These are handled automatically once masked:
+
+| Type | Masked by |
+|---|---|
+| `CCMenuItemSpriteExtra`, `CCMenuItemSprite`, `CCMenuItemImage` | its normal image |
+| `CCMenuItemToggler` | whichever of the on/off buttons is showing |
+| `CCMenuItemToggle` | the selected item |
+| `CCMenuItemLabel` | its label (taps between letters fall through) |
+| `geode::Button` | its display node |
+
+Everything a button draws counts (backgrounds, labels and icons), so `ButtonSprite` buttons work too. Anything else can use `containsPoint` in its own touch handling.
+
+Masked buttons placed inside another button's sprite work as split buttons (a touch picks the part under it).
 
 Errors are logged for you. To handle them yourself, use the same functions in `touchmask::result`, which return a `geode::Result`.
 
