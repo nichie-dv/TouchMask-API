@@ -1,8 +1,8 @@
 # TouchMask API
 
-Buttons that only respond where their sprite isn't transparent.
+Buttons that only respond where their sprite <cg>isn't transparent</c>.
 
-Normally a button responds anywhere in its rectangle (which isn't great if you want a funky shaped button). With TouchMask, a button only responds where its art is solid. Touches on transparent parts fall through to whatever is underneath. That makes round, diagonal, split or irregular buttons behave the way they look.
+Normally a button responds <cr>anywhere in its rectangle</c> (which isn't great if you want a funky shaped button). With <cy>TouchMask</c>, a button only responds <cg>where its art is solid</c>. Touches on transparent parts <cl>fall through</c> to whatever is underneath. That makes <co>round, diagonal, split or irregular</c> buttons behave the way they look.
 
 ## For developers
 
@@ -19,7 +19,7 @@ Example:
 
 //Mask a button by its own sprite: alpha below 50% doesn't respond
 touchmask::setMask(button);
-touchmask::setMask(button, 0.3f);   //or pick the threshold
+touchmask::setMask(button, 0.3f); //or pick the threshold
 
 //or by a separate mask image, stretched over the button:
 //a sprite frame, a game image, or one of your mod's resources
@@ -43,9 +43,14 @@ if (auto res = touchmask::result::setMask(button, 0.5f); res.isErr()) {
 }
 ```
 
-- **Supported buttons:** `CCMenuItemSpriteExtra`, `CCMenuItemSprite`, `CCMenuItemImage`, `CCMenuItemToggler`, `CCMenuItemToggle`, `CCMenuItemLabel` and `geode::Button` are handled automatically. A touch picks the topmost button whose mask is solid there. Any other node can use `containsPoint`.
-- **Everything a button draws counts:** backgrounds, labels and icons, so `ButtonSprite` buttons work too. Toggles follow whichever state is showing.
-- **Sprite sheets work:** rotated and trimmed frames, flips, scale and rotation are all accounted for.
-- **Split buttons:** masked buttons placed *inside* another button's sprite (for example the two halves of one button) are picked by which part you touch. Touching a transparent gap between them does nothing.
-- **Threshold:** defaults to `0.5`. Anti-aliased edges are partly transparent.
-- **Errors** (like a misspelled image name) are logged as warnings under your mod's name.
+- **<cy>Supported buttons:</c>** `CCMenuItemSpriteExtra`, `CCMenuItemSprite`, `CCMenuItemImage`, `CCMenuItemToggler`, `CCMenuItemToggle`, `CCMenuItemLabel` and `geode::Button` are handled <cg>automatically</c>. A touch picks the topmost button whose mask is solid there. Any other node can use `containsPoint`.
+
+- **<cy>Everything a button draws counts:</c>** backgrounds, labels and icons, so `ButtonSprite` buttons work too. Toggles follow whichever state is showing.
+
+- **<cy>Sprite sheets work:</c>** rotated and trimmed frames, flips, scale and rotation are all accounted for.
+
+- **<cy>Split buttons:</c>** masked buttons placed *inside* another button's sprite (for example the two halves of one button) are picked by which part you touch. Touching a transparent gap between them <cr>does nothing</c>.
+
+- **<cy>Threshold:</c>** defaults to `0.5`. Anti-aliased edges are partly transparent.
+
+- **<cy>Errors</c>** (like a misspelled image name) are logged as warnings under your mod's name.
