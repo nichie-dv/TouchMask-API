@@ -1,0 +1,26 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "nichie.touchmask-api",
+	"name": "TouchMask API",
+	"version": "v1.0.0",
+	"developer": "nichie",
+	"description": "API to make nodes have custom touch areas",
+	"dependencies": {
+		"geode.node-ids": ">=v1.23.3"
+	},
+	"api": {
+		"include": [
+			"include/*.hpp"
+		]
+	},
+	"tags": [
+		"developer",
+		"api"
+	]
+}
