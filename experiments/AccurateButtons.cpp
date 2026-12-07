@@ -13,8 +13,13 @@ static bool hasMask(CCNode* node) {
 }
 
 //Text-only buttons are skipped: with a mask, taps between the letters would fall through
+//(Geode has no typeinfo for CCMenuItemLabel on iOS, so there they aren't skipped)
 static bool textOnly(CCNode* node) {
+#ifdef GEODE_IS_IOS
+    return false;
+#else
     return typeinfo_cast<CCMenuItemLabel*>(node) != nullptr;
+#endif
 }
 
 

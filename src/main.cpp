@@ -170,24 +170,18 @@ Mask* maskOf(CCNode* node) {
 CCNode* displayNode(CCNode* node) {
     if (!node) return nullptr;
 
-    //GD toggles: whichever of the on/off buttons is showing
+    //GD toggles (whichever of the on/off buttons is showing)
     if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
         auto shown = toggler->m_onButton && toggler->m_onButton->isVisible() ? toggler->m_onButton : toggler->m_offButton;
         return shown ? displayNode(shown) : nullptr;
     }
 
-    //cocos toggles: the selected item
-    if (auto toggle = typeinfo_cast<CCMenuItemToggle*>(node)) {
-        auto items = toggle->m_pSubItems;
-        if (!items || toggle->m_uSelectedIndex >= items->count()) return nullptr;
-        return displayNode(static_cast<CCNode*>(items->objectAtIndex(toggle->m_uSelectedIndex)));
-    }
-
     //CCMenuItemSprite, CCMenuItemImage, CCMenuItemSpriteExtra
     if (auto item = typeinfo_cast<CCMenuItemSprite*>(node)) return item->getNormalImage();
 
-    if (auto item = typeinfo_cast<CCMenuItemLabel*>(node)) return item->m_pLabel;
-
+    //CCMenuItemLabel and CCMenuItemToggle need no case - a label item's label is its child, and a
+    //toggle keeps only its selected item as a child, so testing the node itself finds the same
+    //sprites (and they can't be typeinfo_cast on iOS)
     if (auto button = typeinfo_cast<geode::Button*>(node)) return button->getDisplayNode();
 
     //anything else draws itself (a sprite, or a node with sprites in it)
@@ -341,7 +335,7 @@ bool hits(CCNode* node, CCPoint world) {
             world
         );
 
-    //has a mask of it's own sprite: whatever the button draws
+    //has a mask of it's own sprite
     //(nothing with pixels to test keeps the rect)
     return drawnSolid(
         displayNode(node),
