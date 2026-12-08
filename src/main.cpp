@@ -66,25 +66,36 @@ std::shared_ptr<Bitmap> loadBitmap(std::string const& name) {
     return bmp;
 }
 
-//An image file anywhere on disk.
-std::shared_ptr<Bitmap> loadBitmapFile(asp::fs::Path const& path) {
+//An image file anywhere on disk
+Result<std::shared_ptr<Bitmap>> loadBitmapFile(asp::fs::Path const& path) {
     //Search cache first
     auto key = "file:" + path.string();
-    if (auto iterator = s_bitmaps.find(key); iterator != s_bitmaps.end()) return iterator->second;
+    if (auto iterator = s_bitmaps.find(key); iterator != s_bitmaps.end()) return Ok(iterator->second);
 
-    auto bmp = std::make_shared<Bitmap>();
-    if (auto data = file::readBinary(path)) {
-        CCImage image;
-        if (image.initWithImageData(data.unwrap().data(), static_cast<int>(data.unwrap().size()))) {
-            bmp = toBitmap(image);
-        }
+    auto data = file::readBinary(path);
+    if (data.isErr()) {
+        return Err(fmt::format("couldn't read the image file {}: {}", path.string(), data.unwrapErr()));
     }
-    if (bmp->alpha.empty()) log::warn("couldn't read {}", key.substr(5));
+    auto bytes = std::move(data).unwrap();
+
+    if (bytes.empty() || bytes.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
+        return Err(fmt::format("the image file {} is empty or too large", path.string()));
+    }
+
+    CCImage image;
+    if (!image.initWithImageData(bytes.data(), static_cast<int>(bytes.size()))) {
+        return Err(fmt::format("the file {} isn't a readable image", path.string()));
+    }
+
+    auto bmp = toBitmap(image);
+    if (bmp->alpha.empty()) {
+        return Err(fmt::format("the image {} has an unsupported pixel format", path.string()));
+    }
 
     //Add to cache
     s_bitmaps[key] = bmp;
 
-    return bmp;
+    return Ok(bmp);
 }
 
 //Points to pixels for a texture (2x or 4x on high quality textures)
@@ -117,10 +128,13 @@ std::shared_ptr<Bitmap> textureBitmap(CCTexture2D* texture) {
         s_textures.erase(iterator);
     }
 
-    for (auto [key, value] : CCDictionaryExt<std::string, CCTexture2D*>(dict)) {
+    for (auto [key, value] : CCDictionaryExt<std::string_view, CCTexture2D*>(dict)) {
         if (value == texture) {
-            auto bmp = loadBitmap(key);
-            s_textures[texture] = { key, bmp };
+            std::string path(key);
+
+            auto bmp = loadBitmap(path);
+            s_textures[texture] = { std::move(path), bmp };
+
             return bmp;
         }
     }
@@ -157,7 +171,7 @@ public:
 
 
 //ID key for mask objects
-constexpr const char* KEY = "touchmask";
+constexpr const char* KEY = "touchmask"_spr;
 
 
 //Returns the mask for a node if one exists
@@ -526,10 +540,7 @@ Result<> touchmask::result::setMask(CCNode* node, std::string image, float thres
 Result<> touchmask::result::setMask(CCNode* node, asp::fs::Path file, float threshold) {
     if (!node) return Err("node is null");
 
-    auto bmp = loadBitmapFile(file);
-    if (bmp->alpha.empty()) {
-        return Err(fmt::format("couldn't read the image file {}", file.string()));
-    }
+    GEODE_UNWRAP_INTO(auto bmp, loadBitmapFile(file));
 
     node->setUserObject(KEY, wholeImageMask(bmp, threshold));
     return Ok();

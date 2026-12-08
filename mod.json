@@ -8,7 +8,7 @@
 	},
 	"id": "nichie.touchmask-api",
 	"name": "TouchMask API",
-	"version": "v1.0.0",
+	"version": "v1.0.1",
 	"developer": "nichie",
 	"description": "API to make nodes have custom touch areas",
 	"dependencies": {
