@@ -1,5 +1,8 @@
 # TouchMask API
 
+
+## <cy>This is an API Mod, it is for developers only!</c>
+
 Buttons that only respond where their sprite <cg>isn't transparent</c>.
 
 Normally a button responds <cr>anywhere in its rectangle</c> (which isn't great if you want a funky shaped button). With <cy>TouchMask</c>, a button only responds <cg>where its art is solid</c>. Touches on transparent parts <cl>fall through</c> to whatever is underneath. That makes <co>round, diagonal, split or irregular</c> buttons behave the way they look.
@@ -9,7 +12,7 @@ Normally a button responds <cr>anywhere in its rectangle</c> (which isn't great 
 Add it to your `mod.json` dependencies:
 
 ```json
-"nichie.touchmask-api": { "version": ">=v1.0.0", "required": false }
+"nichie.touchmask-api": { "version": ">=v1.0.2", "required": false }
 ```
 
 Example:

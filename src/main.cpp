@@ -179,6 +179,14 @@ Mask* maskOf(CCNode* node) {
     return node ? typeinfo_cast<Mask*>(node->getUserObject(KEY)) : nullptr;
 }
 
+//Is child still one of parent's children
+//Buttons keep raw pointers to their images that aren't retained or cleared when the image is removed,
+//so the pointer may be freed (this only compares addresses and never touches the child (yeah))
+bool ownsChild(CCNode* parent, CCNode* child) {
+    auto children = parent->getChildren();
+    return child && children && children->containsObject(child);
+}
+
 //The node that draws a button, whose pixels a mask of its own sprite tests
 //(member variables instead of getters where a getter has no address on some platforms)
 CCNode* displayNode(CCNode* node) {
@@ -186,12 +194,18 @@ CCNode* displayNode(CCNode* node) {
 
     //GD toggles (whichever of the on/off buttons is showing)
     if (auto toggler = typeinfo_cast<CCMenuItemToggler*>(node)) {
-        auto shown = toggler->m_onButton && toggler->m_onButton->isVisible() ? toggler->m_onButton : toggler->m_offButton;
-        return shown ? displayNode(shown) : nullptr;
+        auto on = ownsChild(toggler, toggler->m_onButton) ? toggler->m_onButton : nullptr;
+        auto off = ownsChild(toggler, toggler->m_offButton) ? toggler->m_offButton : nullptr;
+        auto shown = on && on->isVisible() ? on : off;
+        return shown ? displayNode(shown) : node;
     }
 
     //CCMenuItemSprite, CCMenuItemImage, CCMenuItemSpriteExtra
-    if (auto item = typeinfo_cast<CCMenuItemSprite*>(node)) return item->getNormalImage();
+    //(an image that was removed falls back to testing whatever the item still draws)
+    if (auto item = typeinfo_cast<CCMenuItemSprite*>(node)) {
+        auto image = item->getNormalImage();
+        return ownsChild(item, image) ? image : node;
+    }
 
     //CCMenuItemLabel and CCMenuItemToggle need no case - a label item's label is its child, and a
     //toggle keeps only its selected item as a child, so testing the node itself finds the same
@@ -386,24 +400,10 @@ std::vector<CCNode*> topFirst(CCNode* parent) {
     return out;
 }
 
-//Masked buttons placed inside a button's sprite (sub-buttons)
-std::vector<CCNode*> maskedSubButtons(CCNode* item) {
-    std::vector<CCNode*> out;
-
-    auto sprite = displayNode(item);
-    if (!sprite || sprite == item) return out;
-
-    for (auto child : topFirst(sprite)) {
-        if (typeinfo_cast<CCMenuItem*>(child) && maskOf(child)) out.push_back(child);
-    }
-
-    return out;
-}
-
 //Check if the menu has any masks
 bool menuUsesMasks(CCMenu* menu) {
     for (auto child : CCArrayExt<CCNode*>(menu->getChildren())) {
-        if (maskOf(child) || !maskedSubButtons(child).empty()) return true;
+        if (maskOf(child)) return true;
     }
 
     return false;
@@ -417,15 +417,6 @@ CCMenuItem* pick(CCMenu* menu, CCTouch* touch, CCMenuItem* original) {
     auto world = touch->getLocation();
     for (auto node : topFirst(menu)) {
         if (!usable(node) || !inRect(node, world)) continue;
-
-        //for buttons that may be split into multiple parts
-        auto subs = maskedSubButtons(node);
-        if (!subs.empty()) {
-            for (auto sub : subs) {
-                if (usable(sub) && hits(sub, world)) return static_cast<CCMenuItem*>(sub);
-            }
-            return nullptr; //parent rect owns the touch so touches in empty spots wont leak to nodes below it
-        }
 
         if (!maskOf(node) || hits(node, world)) return static_cast<CCMenuItem*>(node);
         // transparent here will fall through to the buttons below
